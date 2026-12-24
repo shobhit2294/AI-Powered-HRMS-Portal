@@ -4,9 +4,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.permissions import can_review_leave
+from app.models.attendance import Attendance
 from app.models.leave import LeaveRequest
 from app.models.user import User
 from app.services.accrual_service import company_holiday_dates, leave_balance, today, working_days
+from app.services.attendance_service import sync_absence_casual_leave
 from app.services.common import DomainError
 
 
@@ -86,6 +88,14 @@ def decide_leave(db: Session, actor: User, request_id: int, action: str, note: s
                 request.reviewed_by = actor.id
                 request.review_note = note.strip()
             db.flush()
+            absences = db.scalars(select(Attendance).where(
+                Attendance.employee_id == request.employee_id,
+                Attendance.status == "absent",
+                Attendance.date >= request.start_date,
+                Attendance.date <= request.end_date,
+            )).all()
+            for absence in absences:
+                sync_absence_casual_leave(db, absence)
         db.refresh(request)
         return request
     except Exception:
@@ -94,7 +104,7 @@ def decide_leave(db: Session, actor: User, request_id: int, action: str, note: s
 
 
 def visible_leave_query(actor: User):
-    query = select(LeaveRequest).options(joinedload(LeaveRequest.employee))
+    query = select(LeaveRequest).options(joinedload(LeaveRequest.employee)).where(LeaveRequest.attendance_id.is_(None))
     if actor.role == "employee":
         query = query.where(LeaveRequest.employee_id == actor.id)
     elif actor.role == "manager":

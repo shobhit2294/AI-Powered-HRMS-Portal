@@ -23,22 +23,30 @@ services:
       JWT_SECRET: ${JWT_SECRET:-}
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
+      COMPANY_EMAIL_DOMAIN: ${COMPANY_EMAIL_DOMAIN:-northwind.ac.in}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-Demo@12345}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.groq.com/openai/v1}
-      LLM_MODEL: ${LLM_MODEL:-llama-3.3-70b-versatile}
+      LLM_MODEL: ${LLM_MODEL:-openai/gpt-oss-120b}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Northwind Talent Team}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
     volumes:
       - hrms_data:/app/data
       - ./data/employees:/app/data/employees:ro
       - ./data/holidays:/app/data/holidays:ro
-      - ./data/policy:/app/data/policy:ro
       - ./data/job_description:/app/data/job_description:ro
-      - ./data/resumes:/app/data/resumes:ro
+      - ./data/policy:/app/data/policy:ro
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8001}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2).read()"]
       interval: 5s

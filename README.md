@@ -20,7 +20,7 @@ macOS/Linux:
 docker compose up --build
 ```
 
-Open [http://localhost:5173](http://localhost:5173). The API and interactive docs are at [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health) and [http://localhost:8000/docs](http://localhost:8000/docs). PostgreSQL data and uploaded source files persist in Docker volumes and the project `data/` folders.
+Open [http://localhost:5173](http://localhost:5173). The API and interactive docs are at [http://localhost:8001/api/v1/health](http://localhost:8001/api/v1/health) and [http://localhost:8001/docs](http://localhost:8001/docs). If port 8001 is already in use, change `API_PORT` in `.env`. PostgreSQL data and uploaded source files persist in Docker volumes and the project `data/` folders.
 
 ## Run locally
 
@@ -30,6 +30,7 @@ First create `.env` from the template using the commands above. On Windows Power
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r backend/requirements.txt
+python -m alembic -c backend/alembic.ini upgrade head
 python -m uvicorn app.main:app --app-dir backend --reload
 ```
 
@@ -39,6 +40,7 @@ On macOS/Linux, run from the project root:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r backend/requirements.txt
+python -m alembic -c backend/alembic.ini upgrade head
 python -m uvicorn app.main:app --app-dir backend --reload
 ```
 
@@ -69,26 +71,26 @@ The existing demo database is preserved in `data/hrms.sqlite`. Its user and leav
 
 - JWT authentication with bcrypt password hashing, account deactivation, role checks, and owner/team scoping enforced by the API.
 - Employee search, profile edits, manager assignment, account activation/deactivation, and retained history.
-- Monthly attendance lookup and daily attendance creation or updates.
+- Monthly attendance lookup, manager-marked employee attendance, HR-marked manager attendance, correction requests, and attendance audit history.
 - Casual and sick leave balances, weekday/holiday counting, overlap checks, pending balance reservations, approvals, rejection, and cancellation.
 - Role-scoped dashboard counts and company holiday management.
-- A policy Q&A and resume screening integration using an OpenAI-compatible LLM endpoint. They remain visibly unavailable until a provider key and the required source files are configured.
+- A policy Q&A integration and HR-admin resume screening using an OpenAI-compatible LLM endpoint. HR selects a saved open role, uploads resumes, and sees ATS scores before opening qualifying candidate details.
 
 ## Assessment data and AI setup
 
-The assessment PDF is available, but the separate employee seed file, holiday list, company policy, job description, and five resumes were not included in the files received in this workspace. The source directories are ready. Add files as follows:
+The assessment PDF is available, and the 2027 holiday calendar and company HR policy are included in the data folders. The separate employee seed file was not included. Add files as follows:
 
 | Source | Location | Supported names/formats |
 | --- | --- | --- |
 | Employee seed | `data/employees/` | `employees.csv` |
 | Company holidays | `data/holidays/` | `holidays.csv` |
 | Company policy | `data/policy/` | `policy.pdf` or `policy.txt` |
-| Job description | `data/job_description/` | `job-description.pdf` or `job-description.txt` |
-| Candidate resumes | `data/resumes/` | exactly five `.pdf` or `.txt` files |
+| Open roles | `data/job_description/` | `.pdf`, `.txt`, `.md`, or `.markdown` |
+Employee CSV requires `employee_no,email,name,join_date`; optional headers include `role,manager_employee_no,department,job_title,phone`. Holiday CSV requires `date,name`. Dates use `YYYY-MM-DD`. HR can add a holiday period with inclusive start and end dates; each date is stored in the calendar so leave calculations exclude the full span. CSV imports are idempotent for existing employee numbers/emails and holiday dates.
 
-Employee CSV requires `employee_no,email,name,join_date`; optional headers include `role,manager_employee_no,department,job_title,phone`. Holiday CSV requires `date,name`. Dates use `YYYY-MM-DD`. CSV imports are idempotent for existing employee numbers/emails and holiday dates.
+Set `LLM_API_KEY`, and if needed `LLM_BASE_URL` and `LLM_MODEL`, in `.env`. The client calls `{LLM_BASE_URL}/chat/completions`. HR admins choose a saved open role from `data/job_description/` and upload 1–20 PDF or TXT resumes in the Resume Screening page. New role files appear after refreshing the page. Resume files are limited to 10 MB each and 50 MB total; HRMS does not retain them after screening, and their text is sent to the configured LLM provider. ATS scores combine a 70% LLM role-fit score with 30% normalized keyword coverage. At 70% or higher, HR can open extracted contact details, requirement evidence, and the uploaded resume copy. Policy responses need an exact page citation. The regular HRMS remains usable without an LLM.
 
-Set `LLM_API_KEY`, and if needed `LLM_BASE_URL` and `LLM_MODEL`, in `.env`. The client calls `{LLM_BASE_URL}/chat/completions`. AI endpoints return a clear unavailable response without a key or required documents. Policy responses need an exact page citation; resume evidence must match a complete source line. The regular HRMS remains usable without an LLM.
+Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` in `.env` for HR email features. Use `SMTP_USE_TLS=true` for STARTTLS (typically port 587), or `SMTP_USE_SSL=true` and `SMTP_USE_TLS=false` for implicit TLS (typically port 465). When HR creates an employee account, the generated work email and temporary password are sent to the personal email entered in the form. After screening, HR can send the selected-round email with one click when a resume contains a candidate email address; it says the team will contact them within 5 to 6 business days. SMTP credentials stay in the backend environment and are never sent to the browser. If a credential email cannot be delivered, account creation still completes and HR sees the generated credentials to share manually.
 
 ## Leave decisions
 
@@ -102,6 +104,10 @@ Set `LLM_API_KEY`, and if needed `LLM_BASE_URL` and `LLM_MODEL`, in `.env`. The 
 - Dates and accrual are evaluated in `Asia/Kolkata` by default.
 
 See [DECISIONS.md](DECISIONS.md) for the implementation record.
+
+## Attendance authority
+
+Managers mark attendance for their active direct reports. HR admins mark manager attendance and can override any attendance record. A full-day absence on a weekday without approved leave automatically uses one available casual leave day for employees and managers. Weekends, holidays, half-days, and absences with no casual balance do not deduct leave. If attendance is corrected from absent, the automatic casual leave deduction is reversed. Employee and manager correction requests are assigned to the reporting manager until 6:30 PM in the configured application timezone. Requests go to HR immediately when the manager has no active account, is on approved leave, is marked absent, or HR marks the manager unavailable. Missing managers and managers' own attendance are handled by HR. Pending requests are dynamically escalated when the dashboard, attendance queue, or review endpoint is opened. Requests already escalated stay with HR. HR and manager decisions and attendance changes are stored in audit history.
 
 ## Tests
 

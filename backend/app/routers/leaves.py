@@ -1,7 +1,7 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.permissions import current_user
@@ -46,6 +46,18 @@ def balance(year: int | None = None, employee_id: int | None = None, actor: User
         raise DomainError(403, "You do not have access to this leave balance.", "forbidden")
     target_year = year or today().year
     return {"employee_id": target.id, "year": target_year, **leave_balance(db, target, target_year)}
+
+
+@router.get("/balances")
+def visible_balances(actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    query = select(User).where(User.role.in_(("manager", "employee")))
+    if actor.role == "manager":
+        query = query.where(or_(User.id == actor.id, User.manager_id == actor.id))
+    elif actor.role == "employee":
+        query = query.where(User.id == actor.id)
+    year = today().year
+    people = db.scalars(query.order_by(User.name)).all()
+    return [{"employee_id": person.id, "year": year, **leave_balance(db, person, year)} for person in people]
 
 
 @router.post("/{request_id}/approve")

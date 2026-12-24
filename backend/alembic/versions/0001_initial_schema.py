@@ -5,7 +5,7 @@ Revision ID: 0001_initial
 from alembic import op
 
 from app.database.session import Base
-from app.models import Attendance, CompanyHoliday, LeaveRequest, User  # noqa: F401
+from app.models import Attendance, AttendanceAudit, AttendanceAvailabilityAudit, AttendanceCorrectionRequest, CompanyHoliday, LeaveRequest, User  # noqa: F401
 
 revision = "0001_initial"
 down_revision = None

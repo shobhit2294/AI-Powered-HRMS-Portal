@@ -1,6 +1,8 @@
 from datetime import date, datetime
 from typing import Literal
 
+import re
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -20,6 +22,7 @@ class UserPublic(BaseModel):
     department: str
     job_title: str
     phone: str
+    attendance_unavailable: bool = False
     join_date: date
     is_active: bool
 
@@ -32,24 +35,30 @@ class TokenOut(BaseModel):
 
 class EmployeeCreate(BaseModel):
     employee_no: str = Field(min_length=1, max_length=40)
-    email: str = Field(min_length=3, max_length=255)
     name: str = Field(min_length=1, max_length=120)
+    notification_email: str = Field(min_length=3, max_length=255)
     role: Literal["manager", "employee"]
-    password: str = Field(min_length=8, max_length=72)
     manager_id: int | None = None
-    department: str = Field(default="", max_length=120)
-    job_title: str = Field(default="", max_length=120)
+    department: str = Field(min_length=1, max_length=120)
+    job_title: str = Field(min_length=1, max_length=120)
     phone: str = Field(default="", max_length=40)
     join_date: date
 
-    @field_validator("email")
+    @field_validator("department", "job_title")
     @classmethod
-    def validate_email(cls, value: str) -> str:
-        value = value.strip().lower()
-        if "@" not in value or "." not in value.rsplit("@", 1)[-1]:
-            raise ValueError("Enter a valid work email.")
+    def normalize_work_details(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Department and job title are required.")
         return value
 
+    @field_validator("notification_email")
+    @classmethod
+    def validate_notification_email(cls, value: str) -> str:
+        email = value.strip().lower()
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            raise ValueError("Enter a valid personal email address.")
+        return email
 
 class EmployeeUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
@@ -70,6 +79,22 @@ class AttendanceUpsert(BaseModel):
     employee_id: int
     date: date
     status: Literal["present", "absent", "half_day"]
+    reason: str = Field(default="", max_length=500)
+
+
+class AttendanceCorrectionCreate(BaseModel):
+    date: date
+    status: Literal["present", "absent", "half_day"]
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class AttendanceCorrectionReview(BaseModel):
+    action: Literal["approve", "reject"]
+    note: str = Field(default="", max_length=500)
+
+
+class ManagerAvailabilityUpdate(BaseModel):
+    unavailable: bool
 
 
 class LeaveCreate(BaseModel):
@@ -88,8 +113,29 @@ class HolidayCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 
 
+class HolidayRangeCreate(BaseModel):
+    start_date: date
+    end_date: date
+    name: str = Field(min_length=1, max_length=120)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("Enter a holiday name.")
+        return name
+
+
 class PolicyQuestion(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+
+
+class ResumeSelectionEmail(BaseModel):
+    candidate_name: str = Field(min_length=1, max_length=120)
+    candidate_email: str = Field(min_length=3, max_length=255)
+    job_title: str = Field(min_length=1, max_length=120)
+    ats_score: int = Field(ge=70, le=100)
 
 
 class ProfileUpdate(BaseModel):

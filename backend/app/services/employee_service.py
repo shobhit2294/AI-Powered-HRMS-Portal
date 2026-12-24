@@ -1,6 +1,11 @@
+import re
+import secrets
+import unicodedata
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.permissions import can_view_employee
 from app.core.security import hash_password
 from app.models.user import User
@@ -21,6 +26,7 @@ def public_user(user: User) -> dict:
         "department": user.department or "",
         "job_title": user.job_title or "",
         "phone": user.phone or "",
+        "attendance_unavailable": bool(user.attendance_unavailable),
         "join_date": user.join_date,
         "is_active": bool(user.is_active),
     }
@@ -35,17 +41,37 @@ def get_visible(db: Session, actor: User, employee_id: int) -> User:
     return employee
 
 
-def create_employee(db: Session, payload: EmployeeCreate) -> User:
+def _generated_work_email(db: Session, name: str) -> str:
+    first_name = name.strip().split(maxsplit=1)[0]
+    ascii_name = unicodedata.normalize("NFKD", first_name).encode("ascii", "ignore").decode("ascii")
+    local_part = (re.sub(r"[^a-z0-9]", "", ascii_name.lower()) or "employee")[:60]
+    domain = settings.company_email_domain.strip().lower().lstrip("@").rstrip(".")
+    if not domain:
+        raise DomainError(500, "The company email domain is not configured.", "email_domain_unconfigured")
+
+    candidate = local_part
+    suffix = 2
+    while db.scalar(select(User.id).where(User.email == f"{candidate}@{domain}")) is not None:
+        candidate = f"{local_part}{suffix}"
+        suffix += 1
+    return f"{candidate}@{domain}"
+
+
+def create_employee(db: Session, payload: EmployeeCreate) -> tuple[User, str]:
+    name = payload.name.strip()
+    if not name:
+        raise DomainError(400, "Enter the employee's name.", "validation_error")
     if payload.manager_id:
         manager = db.get(User, payload.manager_id)
         if not manager or not manager.is_active or manager.role != "manager":
             raise DomainError(400, "Choose an active manager account.", "validation_error")
+    temporary_password = secrets.token_urlsafe(12)
     user = User(
         employee_no=payload.employee_no.strip(),
-        email=payload.email,
-        name=payload.name.strip(),
+        email=_generated_work_email(db, name),
+        name=name,
         role=payload.role,
-        password_hash=hash_password(payload.password),
+        password_hash=hash_password(temporary_password),
         manager_id=payload.manager_id if payload.role == "employee" else None,
         department=payload.department.strip(),
         job_title=payload.job_title.strip(),
@@ -59,10 +85,10 @@ def create_employee(db: Session, payload: EmployeeCreate) -> User:
     except Exception as exc:
         db.rollback()
         if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
-            raise DomainError(409, "That email or employee number is already in use.", "duplicate_employee")
+            raise DomainError(409, "The employee number or generated email is already in use. Try again.", "duplicate_employee")
         raise
     db.refresh(user)
-    return user
+    return user, temporary_password
 
 
 def update_employee(db: Session, employee: User, payload: EmployeeUpdate) -> User:

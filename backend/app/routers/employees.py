@@ -1,5 +1,3 @@
-from datetime import date
-
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
@@ -9,6 +7,7 @@ from app.database.session import get_db
 from app.models.user import User
 from app.schemas.hrms import EmployeeCreate, EmployeeUpdate
 from app.services.common import DomainError
+from app.services.employee_email_service import send_employee_credentials_email
 from app.services.employee_service import get_visible, public_user
 
 router = APIRouter(prefix="/employees", tags=["Employees"])
@@ -20,7 +19,9 @@ def list_employees(q: str = "", active: bool | None = True, page: int = Query(1,
     if actor.role == "employee":
         query = query.where(User.id == actor.id)
     elif actor.role == "manager":
-        query = query.where(or_(User.id == actor.id, User.manager_id == actor.id))
+        # A manager's directory is the list of employees they manage. The
+        # manager's own profile is available from the account menu.
+        query = query.where(User.role == "employee", User.manager_id == actor.id)
     if active is not None:
         query = query.where(User.is_active == active)
     if q.strip():
@@ -32,9 +33,22 @@ def list_employees(q: str = "", active: bool | None = True, page: int = Query(1,
 
 
 @router.post("", status_code=201)
-def create_employee(payload: EmployeeCreate, _: User = Depends(require_roles("hr_admin")), db: Session = Depends(get_db)):
+async def create_employee(payload: EmployeeCreate, _: User = Depends(require_roles("hr_admin")), db: Session = Depends(get_db)):
     from app.services.employee_service import create_employee as create
-    return public_user(create(db, payload))
+    employee, temporary_password = create(db, payload)
+    email_sent, email_error = await send_employee_credentials_email(
+        payload.notification_email,
+        employee.name,
+        employee.email,
+        temporary_password,
+    )
+    return {
+        **public_user(employee),
+        "temporary_password": temporary_password,
+        "credential_email": payload.notification_email,
+        "credential_email_sent": email_sent,
+        "credential_email_error": email_error,
+    }
 
 
 @router.get("/{employee_id}")
@@ -60,8 +74,6 @@ def deactivate_employee(employee_id: int, _: User = Depends(require_roles("hr_ad
         raise DomainError(404, "Employee not found.", "not_found")
     if employee.role == "hr_admin":
         raise DomainError(400, "HR administrator accounts cannot be deactivated here.", "validation_error")
-    if employee.role == "manager" and db.scalar(select(User.id).where(User.manager_id == employee.id, User.is_active.is_(True)).limit(1)):
-        raise DomainError(409, "Reassign this manager's active team before deactivating the account.", "team_assignment_required")
     employee.is_active = False
     db.commit()
     return public_user(employee)

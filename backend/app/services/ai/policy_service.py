@@ -17,6 +17,22 @@ def policy_ready() -> bool:
     return policy_path() is not None
 
 
+def section_for_quote(page_text: str, quote: str) -> str:
+    quote_position = page_text.find(quote)
+    if quote_position < 0:
+        return ""
+    current_heading = ""
+    line_position = 0
+    for line in page_text.splitlines(keepends=True):
+        if line_position > quote_position:
+            break
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            current_heading = stripped.lstrip("#").strip()
+        line_position += len(line)
+    return current_heading
+
+
 def parse_grounded_answer(raw: str, pages: list[str]) -> dict:
     try:
         value = json.loads(raw)
@@ -26,10 +42,16 @@ def parse_grounded_answer(raw: str, pages: list[str]) -> dict:
             return {"answer": "I don't know.", "citation": None}
         for citation in citations if isinstance(citations, list) else []:
             page = citation.get("page") if isinstance(citation, dict) else None
+            if isinstance(page, str) and page.isdigit():
+                page = int(page)
             quote = str(citation.get("quote", "")).strip() if isinstance(citation, dict) else ""
             section = str(citation.get("section", "")).strip() if isinstance(citation, dict) else ""
-            if isinstance(page, int) and 1 <= page <= len(pages) and quote and quote in pages[page - 1] and section and section in pages[page - 1]:
-                return {"answer": answer, "citation": {"page": page, "section": section, "quote": quote}}
+            if isinstance(page, int) and not isinstance(page, bool) and 1 <= page <= len(pages) and answer and quote and quote in pages[page - 1]:
+                grounded_section = section_for_quote(pages[page - 1], quote)
+                if grounded_section:
+                    return {"answer": answer, "citation": {"page": page, "section": grounded_section, "quote": quote}}
+                if section and section in pages[page - 1]:
+                    return {"answer": answer, "citation": {"page": page, "section": section, "quote": quote}}
     except (json.JSONDecodeError, TypeError, AttributeError):
         pass
     return {"answer": "I don't know.", "citation": None}
