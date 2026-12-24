@@ -1,0 +1,104 @@
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, joinedload
+
+from app.core.permissions import can_review_leave
+from app.models.leave import LeaveRequest
+from app.models.user import User
+from app.services.accrual_service import company_holiday_dates, leave_balance, today, working_days
+from app.services.common import DomainError
+
+
+def apply_leave(db: Session, employee_id: int, leave_type: str, start_date: date, end_date: date, reason: str) -> LeaveRequest:
+    if start_date > end_date:
+        raise DomainError(400, "Enter a valid start and end date.", "validation_error")
+    if start_date < today():
+        raise DomainError(400, "Leave requests must start today or later.", "leave_rule")
+    if start_date.year != end_date.year or start_date.year != today().year:
+        raise DomainError(400, "Submit one request within the current calendar year. Split requests across years.", "leave_rule")
+
+    try:
+        # PostgreSQL holds this row lock until commit, serializing requests for one employee.
+        db.rollback()
+        with db.begin():
+            employee = db.scalar(select(User).where(User.id == employee_id).with_for_update())
+            if not employee or not employee.is_active:
+                raise DomainError(404, "Employee account not found.", "not_found")
+            existing = db.scalars(
+                select(LeaveRequest).where(
+                    LeaveRequest.employee_id == employee_id,
+                    LeaveRequest.status.in_(("pending", "approved")),
+                )
+            ).all()
+            if any(start_date <= item.end_date and item.start_date <= end_date for item in existing):
+                raise DomainError(400, "This request overlaps another pending or approved leave request.", "leave_rule")
+
+            eligible_days = working_days(start_date, end_date, company_holiday_dates(db))
+            if eligible_days < 1:
+                raise DomainError(400, "This date range has no eligible weekdays.", "leave_rule")
+            balance = leave_balance(db, employee, start_date.year)
+            if eligible_days > balance[leave_type]["available"]:
+                raise DomainError(400, f"This request exceeds your available {leave_type} leave balance.", "leave_rule")
+
+            request = LeaveRequest(
+                employee_id=employee_id,
+                leave_type=leave_type,
+                start_date=start_date,
+                end_date=end_date,
+                days=eligible_days,
+                reason=reason.strip(),
+                status="pending",
+            )
+            db.add(request)
+            db.flush()
+        db.refresh(request)
+        return request
+    except Exception:
+        db.rollback()
+        raise
+
+
+def decide_leave(db: Session, actor: User, request_id: int, action: str, note: str = "") -> LeaveRequest:
+    try:
+        db.rollback()
+        with db.begin():
+            request = db.scalar(
+                select(LeaveRequest).where(LeaveRequest.id == request_id).with_for_update()
+            )
+            if not request:
+                raise DomainError(404, "Leave request not found.", "not_found")
+            owner = db.get(User, request.employee_id)
+            if action == "cancel":
+                if actor.role != "hr_admin" and actor.id != request.employee_id:
+                    raise DomainError(403, "You can cancel only your own leave request.", "forbidden")
+                if request.status not in ("pending", "approved"):
+                    raise DomainError(409, "Only pending or approved requests can be cancelled.", "invalid_state")
+                if request.start_date <= today():
+                    raise DomainError(400, "A request can be cancelled only before its start date.", "leave_rule")
+                request.status = "cancelled"
+            else:
+                if not can_review_leave(actor, owner):
+                    raise DomainError(403, "Managers can review leave for their own team only.", "forbidden")
+                if request.status != "pending":
+                    raise DomainError(409, "This request has already been reviewed.", "invalid_state")
+                request.status = "approved" if action == "approve" else "rejected"
+                request.reviewed_by = actor.id
+                request.review_note = note.strip()
+            db.flush()
+        db.refresh(request)
+        return request
+    except Exception:
+        db.rollback()
+        raise
+
+
+def visible_leave_query(actor: User):
+    query = select(LeaveRequest).options(joinedload(LeaveRequest.employee))
+    if actor.role == "employee":
+        query = query.where(LeaveRequest.employee_id == actor.id)
+    elif actor.role == "manager":
+        query = query.join(User, User.id == LeaveRequest.employee_id).where(
+            (LeaveRequest.employee_id == actor.id) | (User.manager_id == actor.id)
+        )
+    return query.order_by(LeaveRequest.created_at.desc(), LeaveRequest.id.desc())

@@ -1,0 +1,63 @@
+from datetime import date
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.permissions import current_user
+from app.database.session import get_db
+from app.models.leave import LeaveRequest
+from app.models.user import User
+from app.schemas.hrms import LeaveCreate, ReviewNote
+from app.services.accrual_service import leave_balance, today
+from app.services.common import DomainError
+from app.services.leave_service import apply_leave, decide_leave, visible_leave_query
+
+router = APIRouter(prefix="/leaves", tags=["Leave management"])
+
+
+def serialize(row: LeaveRequest):
+    return {"id": row.id, "employee_id": row.employee_id, "employee_name": row.employee.name, "employee_no": row.employee.employee_no, "leave_type": row.leave_type, "start_date": row.start_date, "end_date": row.end_date, "days": row.days, "reason": row.reason, "status": row.status, "review_note": row.review_note or "", "created_at": row.created_at}
+
+
+@router.get("")
+def list_leaves(status: str | None = None, year: int | None = None, actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    query = visible_leave_query(actor)
+    if status in {"pending", "approved", "rejected", "cancelled"}:
+        query = query.where(LeaveRequest.status == status)
+    if year:
+        query = query.where(LeaveRequest.start_date >= date(year, 1, 1), LeaveRequest.start_date < date(year + 1, 1, 1))
+    return [serialize(row) for row in db.scalars(query).unique().all()]
+
+
+@router.post("", status_code=201)
+def submit_leave(payload: LeaveCreate, actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    if actor.role == "hr_admin":
+        raise DomainError(403, "HR administrators cannot submit employee leave requests.", "forbidden")
+    return serialize(apply_leave(db, actor.id, payload.leave_type, payload.start_date, payload.end_date, payload.reason))
+
+
+@router.get("/balance")
+def balance(year: int | None = None, employee_id: int | None = None, actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    target_id = employee_id or actor.id
+    target = db.get(User, target_id)
+    from app.core.permissions import can_view_employee
+    if not target or not can_view_employee(actor, target):
+        raise DomainError(403, "You do not have access to this leave balance.", "forbidden")
+    target_year = year or today().year
+    return {"employee_id": target.id, "year": target_year, **leave_balance(db, target, target_year)}
+
+
+@router.post("/{request_id}/approve")
+def approve(request_id: int, payload: ReviewNote, actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    return serialize(decide_leave(db, actor, request_id, "approve", payload.note))
+
+
+@router.post("/{request_id}/reject")
+def reject(request_id: int, payload: ReviewNote, actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    return serialize(decide_leave(db, actor, request_id, "reject", payload.note))
+
+
+@router.post("/{request_id}/cancel")
+def cancel(request_id: int, actor: User = Depends(current_user), db: Session = Depends(get_db)):
+    return serialize(decide_leave(db, actor, request_id, "cancel"))
