@@ -8,8 +8,8 @@ from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.database.seed import ensure_jwt_secret, initialize_data
 from app.database.session import Base, SessionLocal, engine
-from app.models import Attendance, CompanyHoliday, LeaveRequest, User  # noqa: F401
-from app.routers import ai, attendance, auth, dashboard, employees, holidays, leaves
+from app.models import Attendance, CompanyHoliday, LeaveRequest, Notification, User  # noqa: F401
+from app.routers import ai, attendance, auth, dashboard, employees, holidays, leaves, notifications
 from app.services.common import DomainError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -44,5 +44,5 @@ def health():
     return {"status": "ok", "service": "hrms-api"}
 
 
-for module in (auth, employees, attendance, leaves, holidays, dashboard, ai):
+for module in (auth, employees, attendance, leaves, holidays, dashboard, ai, notifications):
     app.include_router(module.router, prefix=settings.api_v1_prefix)

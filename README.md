@@ -1,10 +1,52 @@
 # Antino HRMS Portal
 
-A responsive Northwind Labs HR portal built with React, TypeScript, FastAPI, SQLAlchemy, and PostgreSQL. SQLite is the default for local development; Docker Compose starts PostgreSQL.
+A role-based HR portal for employees, managers, and HR administrators.
 
-## Run with Docker
+## Functional Requirements
 
-From the project root, create `.env` once. If you already have a `.env`, keep it so your API key and settings are not overwritten.
+- **Authentication and roles:** Users sign in as an employee, manager, or HR administrator. The portal shows features and records allowed for their role.
+- **Employee directory:** HR can create and manage employee and manager accounts, assign departments, job titles, managers, and joining dates, and activate or deactivate accounts. New accounts receive a generated work email and temporary password. The credentials can be sent to the employee's personal email.
+- **Employee self-service:** Employees can view their own profile, attendance, leave balance and requests, company holidays, and policy information. Employees and managers can change their password by providing the current password.
+- **Manager workspace:** Managers can view their direct reports, review their leave requests, mark their employees' attendance, and review attendance correction requests assigned to them. HR records manager attendance.
+- **HR workspace:** HR can view and manage the organization, review leave requests, mark attendance for managers and employees, view attendance summaries, and route a manager's team attendance to HR when that manager is unavailable.
+- **Attendance:** Attendance supports present, absent, and half-day statuses. Employees and managers can submit correction requests. Full-day weekday absences without an approved leave request use one available casual leave day; correcting the absence reverses that deduction. Attendance periods follow each person's joining-date cycle, and HR can view earlier periods.
+- **Leave management:** Employees and managers can request casual or sick leave, review balances and request status, and cancel eligible requests. Managers approve or reject direct reports' requests; HR can review organization-wide requests. Weekends and company holidays are excluded from eligible leave days.
+- **Holidays:** HR can add or remove a holiday or a date range. The portal displays the inclusive number of days in each holiday period.
+- **Notifications:** The bell shows personal notifications when leave is submitted, approved, rejected, or cancelled, and when an attendance correction needs review or receives a decision. Users can mark individual notifications or all notifications as read.
+- **Resume screening:** HR selects an open job description and screens PDF or TXT resumes against that role. The ATS score combines the LLM role-fit score (70%) and keyword coverage (30%). Candidate contact details and resume copy are available to HR only when the score is at least 70%.
+- **Policy assistant:** Users can ask questions grounded in the configured company policy. Answers include policy citations. The assistant requires a policy file and an LLM API key.
+- **Email:** With SMTP configured, HR can email generated account credentials and send a screening-round email to a qualifying candidate.
+
+## Non-Functional Requirements
+
+- **Access control:** The API enforces role permissions and employee, manager, and HR data scopes. Users can only read or update records allowed for their role.
+- **Security:** Passwords are stored as bcrypt hashes. API sessions use signed JWTs. Keep JWT, SMTP, and LLM secrets in `.env`; do not commit `.env` or generated secret files.
+- **Privacy:** Resume uploads are processed for the current screening session and are not retained by HRMS. Extracted resume text is sent to the LLM provider configured by the operator.
+- **Availability:** Core directory, attendance, leave, and holiday features work without an LLM provider. Policy Q&A and resume screening are unavailable until their AI settings and required source files are configured.
+- **Data integrity:** Database changes use SQLAlchemy and Alembic migrations. Leave requests validate date ranges, balance, and overlapping requests. Docker uses persistent database volumes.
+- **Usability:** The interface is responsive and uses readable text, visible focus states, clear status labels, and role-specific navigation.
+- **Time handling:** Business dates use the configured application time zone, which defaults to `Asia/Kolkata`.
+
+## Tech Stack
+
+| Area | Technologies |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite, React Router, Lucide icons |
+| Backend API | Python 3.12, FastAPI, Pydantic Settings, Uvicorn |
+| Database and migrations | PostgreSQL 16 in Docker, SQLite for local development, SQLAlchemy 2, Alembic |
+| Authentication | JWT access tokens, bcrypt password hashing |
+| AI features | OpenAI-compatible chat completions API, pypdf for PDF extraction |
+| Email | Python SMTP with STARTTLS or implicit TLS |
+| Local services | Docker Compose, Nginx |
+| Backend checks | pytest |
+
+## Running the Application
+
+### Option 1: Docker Compose
+
+Prerequisites: Docker Desktop or Docker Engine with the Compose plugin.
+
+From the project root, create `.env` from the sample only if it does not already exist. This preserves any settings you have already configured.
 
 Windows PowerShell:
 
@@ -20,13 +62,30 @@ macOS/Linux:
 docker compose up --build
 ```
 
-Open [http://localhost:5173](http://localhost:5173). The API and interactive docs are at [http://localhost:8001/api/v1/health](http://localhost:8001/api/v1/health) and [http://localhost:8001/docs](http://localhost:8001/docs). If port 8001 is already in use, change `API_PORT` in `.env`. PostgreSQL data and uploaded source files persist in Docker volumes and the project `data/` folders.
+`docker compose up --build` builds the frontend and backend images, starts PostgreSQL, applies database migrations, and runs the services in the foreground. Add `-d` to run them in the background:
 
-## Run locally
+```sh
+docker compose up --build -d
+```
 
-First create `.env` from the template using the commands above. On Windows PowerShell, run the backend commands from the project root:
+Open the application at [http://localhost:5173](http://localhost:5173). The API health check is [http://localhost:8001/api/v1/health](http://localhost:8001/api/v1/health), and interactive API docs are at [http://localhost:8001/docs](http://localhost:8001/docs). If port 8001 is taken, change `API_PORT` in `.env` before starting Compose.
+
+Useful commands:
+
+```sh
+docker compose ps                 # Check service status
+docker compose logs -f backend    # Follow backend logs
+docker compose down               # Stop services; keep named volumes and data
+```
+
+### Option 2: Run locally
+
+Prerequisites: Python 3.12 and Node.js 22 or later. The default local database is SQLite. Run backend commands from the project root.
+
+Windows PowerShell:
 
 ```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r backend/requirements.txt
@@ -34,9 +93,10 @@ python -m alembic -c backend/alembic.ini upgrade head
 python -m uvicorn app.main:app --app-dir backend --reload
 ```
 
-On macOS/Linux, run from the project root:
+macOS/Linux:
 
 ```sh
+[ -f .env ] || cp .env.example .env
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r backend/requirements.txt
@@ -48,68 +108,33 @@ Keep the backend running. In a second terminal, from the project root, start the
 
 ```sh
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-The Vite app runs on port 5173 and connects to the API on port 8000. The first API start creates the SQLite schema, seeds the demo accounts when the database is empty, and generates a persistent JWT secret in `data/.jwt-secret` when `JWT_SECRET` is blank.
+The local frontend runs at [http://localhost:5173](http://localhost:5173), and the local API runs on port 8000. The first API start creates the database schema, seeds demo accounts if the database is empty, and creates `data/.jwt-secret` if `JWT_SECRET` is blank.
 
-## Demo logins
+## Demo Accounts
 
-All seeded demo accounts use `Demo@12345` by default. Set `DEMO_PASSWORD` before the first seed to change it.
+On a fresh database, all seeded demo accounts use `Demo@12345` by default. Set `DEMO_PASSWORD` before the first seed to use a different password.
 
 | Role | Email |
 | --- | --- |
-| HR admin | `admin@northwind.local` |
+| HR administrator | `admin@northwind.local` |
 | Manager | `manager@northwind.local` |
 | Employee | `employee@northwind.local` |
 | Employee | `employee2@northwind.local` |
 
-The existing demo database is preserved in `data/hrms.sqlite`. Its user and leave records can be opened by the new API. Do not commit this database or the generated JWT secret.
+## Optional Configuration and Data
 
-## What works
+- Set `LLM_API_KEY` in `.env` to enable policy Q&A and resume screening. `LLM_BASE_URL` and `LLM_MODEL` can point to another OpenAI-compatible provider.
+- Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` to enable outgoing HR email. For STARTTLS, use `SMTP_USE_TLS=true`; for implicit TLS, use `SMTP_USE_SSL=true` and `SMTP_USE_TLS=false`.
+- Put policy source files in `data/policy/` as `policy.pdf` or `policy.txt`.
+- Put open job descriptions in `data/job_description/` as PDF, TXT, Markdown, or `.markdown` files.
+- The optional employee seed file is `data/employees/employees.csv`; it requires `employee_no,email,name,join_date`. Optional headers include `role,manager_employee_no,department,job_title,phone`.
+- The holiday seed file is `data/holidays/holidays.csv`; it requires `date,name` with dates in `YYYY-MM-DD` format.
 
-- JWT authentication with bcrypt password hashing, account deactivation, role checks, and owner/team scoping enforced by the API.
-- Employee search, profile edits, manager assignment, account activation/deactivation, and retained history.
-- Monthly attendance lookup, manager-marked employee attendance, HR-marked manager attendance, correction requests, and attendance audit history.
-- Casual and sick leave balances, weekday/holiday counting, overlap checks, pending balance reservations, approvals, rejection, and cancellation.
-- Role-scoped dashboard counts and company holiday management.
-- A policy Q&A integration and HR-admin resume screening using an OpenAI-compatible LLM endpoint. HR selects a saved open role, uploads resumes, and sees ATS scores before opening qualifying candidate details.
-
-## Assessment data and AI setup
-
-The assessment PDF is available, and the 2027 holiday calendar and company HR policy are included in the data folders. The separate employee seed file was not included. Add files as follows:
-
-| Source | Location | Supported names/formats |
-| --- | --- | --- |
-| Employee seed | `data/employees/` | `employees.csv` |
-| Company holidays | `data/holidays/` | `holidays.csv` |
-| Company policy | `data/policy/` | `policy.pdf` or `policy.txt` |
-| Open roles | `data/job_description/` | `.pdf`, `.txt`, `.md`, or `.markdown` |
-Employee CSV requires `employee_no,email,name,join_date`; optional headers include `role,manager_employee_no,department,job_title,phone`. Holiday CSV requires `date,name`. Dates use `YYYY-MM-DD`. HR can add a holiday period with inclusive start and end dates; each date is stored in the calendar so leave calculations exclude the full span. CSV imports are idempotent for existing employee numbers/emails and holiday dates.
-
-Set `LLM_API_KEY`, and if needed `LLM_BASE_URL` and `LLM_MODEL`, in `.env`. The client calls `{LLM_BASE_URL}/chat/completions`. HR admins choose a saved open role from `data/job_description/` and upload 1–20 PDF or TXT resumes in the Resume Screening page. New role files appear after refreshing the page. Resume files are limited to 10 MB each and 50 MB total; HRMS does not retain them after screening, and their text is sent to the configured LLM provider. ATS scores combine a 70% LLM role-fit score with 30% normalized keyword coverage. At 70% or higher, HR can open extracted contact details, requirement evidence, and the uploaded resume copy. Policy responses need an exact page citation. The regular HRMS remains usable without an LLM.
-
-Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` in `.env` for HR email features. Use `SMTP_USE_TLS=true` for STARTTLS (typically port 587), or `SMTP_USE_SSL=true` and `SMTP_USE_TLS=false` for implicit TLS (typically port 465). When HR creates an employee account, the generated work email and temporary password are sent to the personal email entered in the form. After screening, HR can send the selected-round email with one click when a resume contains a candidate email address; it says the team will contact them within 5 to 6 business days. SMTP credentials stay in the backend environment and are never sent to the browser. If a credential email cannot be delivered, account creation still completes and HR sees the generated credentials to share manually.
-
-## Leave decisions
-
-- Casual leave earns one day at the start of each month, including the joining month, up to 12 per calendar year. There is no carry-forward.
-- Sick leave entitlement is 8 days for a full year. For a mid-year joiner, remaining calendar months are prorated as `floor(8 × remaining months ÷ 12)`, with the joining month counted. The assessment does not state sick leave carry-forward, so this implementation resets it by calendar year.
-- Only currently credited casual leave can be reserved, including for a future request.
-- Weekends are Saturday and Sunday. Company holidays are excluded. Only one calendar year is allowed per request.
-- A pending request reserves its eligible weekdays. Approval transfers those days to used leave; rejection and cancellation release the reservation.
-- Employees may cancel a pending or approved request before its start date. Managers cannot approve their own leave.
-- Managers can access and review direct reports only. HR admins have full access. Employees can access their own record only.
-- Dates and accrual are evaluated in `Asia/Kolkata` by default.
-
-See [DECISIONS.md](DECISIONS.md) for the implementation record.
-
-## Attendance authority
-
-Managers mark attendance for their active direct reports. HR admins mark manager attendance and can override any attendance record. A full-day absence on a weekday without approved leave automatically uses one available casual leave day for employees and managers. Weekends, holidays, half-days, and absences with no casual balance do not deduct leave. If attendance is corrected from absent, the automatic casual leave deduction is reversed. Employee and manager correction requests are assigned to the reporting manager until 6:30 PM in the configured application timezone. Requests go to HR immediately when the manager has no active account, is on approved leave, is marked absent, or HR marks the manager unavailable. Missing managers and managers' own attendance are handled by HR. Pending requests are dynamically escalated when the dashboard, attendance queue, or review endpoint is opened. Requests already escalated stay with HR. HR and manager decisions and attendance changes are stored in audit history.
-
-## Tests
+## Running Backend Checks
 
 From the `backend/` directory, run:
 
@@ -117,16 +142,15 @@ From the `backend/` directory, run:
 python -m pytest -q tests
 ```
 
-The test suite covers leave accrual and proration, weekend and holiday counting, balance reservation and restoration, overlap and balance rejection, bcrypt/JWT behavior, server permission helpers, and AI evidence validation. PostgreSQL is used for the Docker app; SQLite unit tests do not claim to verify PostgreSQL row-lock concurrency.
+The SQLite test suite covers leave calculations, access-control helpers, authentication, and AI evidence validation. It does not verify PostgreSQL row-lock concurrency.
 
-## Project layout
+## Project Layout
 
 ```text
-frontend/                 React + TypeScript + Vite
-backend/app/              FastAPI routes, services, models, schemas, security
-backend/alembic/          database migration entry point
-backend/tests/            pytest checks
-data/                     ignored local seed and AI source files
-docker-compose.yml        PostgreSQL, API, and Nginx frontend
-DECISIONS.md              assessment decisions and known setup needs
+frontend/                 React + TypeScript + Vite application
+backend/app/              FastAPI routes, services, models, schemas, and security
+backend/alembic/          Database migrations
+backend/tests/            Backend checks
+data/                     Local employee, holiday, policy, and job-description files
+docker-compose.yml        PostgreSQL, API, and Nginx frontend services
 ```

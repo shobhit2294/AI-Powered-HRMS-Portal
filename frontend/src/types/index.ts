@@ -13,6 +13,8 @@ export interface LeaveBalance { employee_id: number; year: number; casual: { ent
 export interface DashboardData { date: string; headcount: number; today_attendance: Record<string, number>; pending_approvals: number; recent_leave: Array<{ id: number; employee_id: number; employee_name: string; leave_type: string; start_date: string; end_date: string; days: number; status: string }> }
 export interface Holiday { date: string; name: string }
 export interface AIStatus { provider_configured: boolean; policy_ready: boolean; resume_screening_ready: boolean; policy_available: boolean; resume_screening_available: boolean; smtp_configured: boolean }
+export interface Notification { id: number; title: string; message: string; category: 'leave' | 'attendance' | string; target_url: string; is_read: boolean; created_at: string }
+export interface NotificationFeed { items: Notification[]; unread_count: number }
 export interface JobDescription { id: string; title: string }
 export interface ResumeCandidateDetails { name: string | null; email: string | null; address: string | null; linkedin: string | null; github: string | null; phone: string | null }
 export interface ResumeScreenResult { resume: string; resume_index: number; ats_score: number; llm_score: number; keyword_score: number; matched_keywords: string[]; total_keywords: number; qualifies: boolean; candidate: ResumeCandidateDetails; requirements: Array<{ requirement: string; supported: boolean; evidence: string | null }> }

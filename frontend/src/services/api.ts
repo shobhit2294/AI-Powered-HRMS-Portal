@@ -1,4 +1,4 @@
-import type { AIStatus, AttendanceAuditRecord, AttendanceCorrectionRequest, AttendanceRecord, DashboardData, Employee, Holiday, JobDescription, LeaveBalance, LeaveRequest, ResumeScreenResult, User } from '../types';
+import type { AIStatus, AttendanceAuditRecord, AttendanceCorrectionRequest, AttendanceRecord, DashboardData, Employee, Holiday, JobDescription, LeaveBalance, LeaveRequest, NotificationFeed, ResumeScreenResult, User } from '../types';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1';
 export const TOKEN_KEY = 'antino_hrms_token';
@@ -52,6 +52,9 @@ export const api = {
   submitLeave: (data: { leave_type: string; start_date: string; end_date: string; reason: string }) => request<LeaveRequest>('/leaves', json('POST', data)),
   reviewLeave: (id: number, action: 'approve' | 'reject', note: string) => request<LeaveRequest>(`/leaves/${id}/${action}`, json('POST', { note })),
   cancelLeave: (id: number) => request<LeaveRequest>(`/leaves/${id}/cancel`, json('POST')),
+  notifications: () => request<NotificationFeed>('/notifications'),
+  markNotificationRead: (id: number) => request<{ message: string }>(`/notifications/${id}/read`, json('POST')),
+  markAllNotificationsRead: () => request<{ message: string }>('/notifications/read-all', json('POST')),
   holidays: (year: number) => request<Holiday[]>(`/holidays?year=${year}`),
   addHoliday: (data: Holiday) => request<Holiday>('/holidays', json('POST', data)),
   deleteHoliday: (date: string) => request<{ message: string }>(`/holidays/${date}`, json('DELETE')),

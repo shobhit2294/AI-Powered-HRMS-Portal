@@ -10,6 +10,7 @@ from app.models.leave import LeaveRequest
 from app.models.user import User
 from app.services.accrual_service import company_holiday_dates, leave_balance, today
 from app.services.common import DomainError
+from app.services.notification_service import create_notification, notify_hr
 
 ESCALATION_DEADLINE = time(18, 30)
 
@@ -193,6 +194,11 @@ def create_correction_request(db: Session, employee: User, record_date: date, re
         escalation_reason=escalation_reason,
     )
     db.add(request)
+    message = f"{employee.name} requested an attendance correction for {record_date.isoformat()} to {requested_status.replace('_', ' ')}."
+    if authority.role == "hr_admin":
+        notify_hr(db, "Attendance correction needs review", message, "attendance", "/attendance")
+    else:
+        create_notification(db, authority.id, "Attendance correction needs review", message, "attendance", "/attendance")
     db.commit()
     db.refresh(request)
     return request
@@ -213,6 +219,13 @@ def escalate_pending_requests(db: Session) -> int:
             request.assigned_to_id = authority.id
             request.escalated_at = app_now()
             request.escalation_reason = reason
+            notify_hr(
+                db,
+                "Attendance correction routed to HR",
+                f"{employee.name}'s attendance correction for {request.date.isoformat()} needs HR review. Reason: {reason}",
+                "attendance",
+                "/attendance",
+            )
             escalated += 1
     if escalated:
         db.commit()
@@ -273,6 +286,15 @@ def review_correction_request(db: Session, request_id: int, actor: User, action:
     request.reviewed_by_id = actor.id
     request.reviewed_at = app_now()
     request.review_note = note.strip()
+    outcome = "approved" if action == "approve" else "rejected"
+    create_notification(
+        db,
+        employee.id,
+        f"Attendance correction {outcome}",
+        f"Your attendance correction request for {request.date.isoformat()} was {outcome}.",
+        "attendance",
+        "/attendance",
+    )
     db.commit()
     db.refresh(request)
     return request

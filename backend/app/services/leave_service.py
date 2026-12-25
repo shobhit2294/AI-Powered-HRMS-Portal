@@ -10,6 +10,7 @@ from app.models.user import User
 from app.services.accrual_service import company_holiday_dates, leave_balance, today, working_days
 from app.services.attendance_service import sync_absence_casual_leave
 from app.services.common import DomainError
+from app.services.notification_service import create_notification, notify_hr
 
 
 def apply_leave(db: Session, employee_id: int, leave_type: str, start_date: date, end_date: date, reason: str) -> LeaveRequest:
@@ -54,6 +55,12 @@ def apply_leave(db: Session, employee_id: int, leave_type: str, start_date: date
             )
             db.add(request)
             db.flush()
+            manager = db.get(User, employee.manager_id) if employee.manager_id else None
+            message = f"{employee.name} requested {leave_type} leave from {start_date.isoformat()} to {end_date.isoformat()} ({eligible_days} working day{'s' if eligible_days != 1 else ''})."
+            if manager and manager.is_active:
+                create_notification(db, manager.id, "Leave request needs review", message, "leave", "/leave")
+            else:
+                notify_hr(db, "Leave request needs review", message, "leave", "/leave")
         db.refresh(request)
         return request
     except Exception:
@@ -87,6 +94,23 @@ def decide_leave(db: Session, actor: User, request_id: int, action: str, note: s
                 request.status = "approved" if action == "approve" else "rejected"
                 request.reviewed_by = actor.id
                 request.review_note = note.strip()
+            if action == "cancel" and actor.id == request.employee_id:
+                manager = db.get(User, owner.manager_id) if owner and owner.manager_id else None
+                message = f"{owner.name if owner else 'An employee'} cancelled a {request.leave_type} leave request for {request.start_date.isoformat()} to {request.end_date.isoformat()}."
+                if manager and manager.is_active:
+                    create_notification(db, manager.id, "Leave request cancelled", message, "leave", "/leave")
+                else:
+                    notify_hr(db, "Leave request cancelled", message, "leave", "/leave")
+            else:
+                outcome = "approved" if action == "approve" else "rejected" if action == "reject" else "cancelled"
+                create_notification(
+                    db,
+                    request.employee_id,
+                    f"Leave request {outcome}",
+                    f"Your {request.leave_type} leave request for {request.start_date.isoformat()} to {request.end_date.isoformat()} was {outcome}.",
+                    "leave",
+                    "/leave",
+                )
             db.flush()
             absences = db.scalars(select(Attendance).where(
                 Attendance.employee_id == request.employee_id,
