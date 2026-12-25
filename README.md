@@ -13,9 +13,32 @@ A role-based HR portal for employees, managers, and HR administrators.
 - **Leave management:** Employees, managers, and HR administrators can request their own casual or sick leave, view their own balances and history, and cancel eligible requests. Managers review their own team; HR reviews all requests, including manager requests, but cannot approve or reject their own. HR can cancel any eligible request and record controlled, reasoned entitlement adjustments. Leave-policy rules are not editable in the portal. Weekends and company holidays are excluded from eligible leave days.
 - **Holidays:** HR can add or remove a holiday or a date range. The portal displays the inclusive number of days in each holiday period.
 - **Notifications:** The bell shows personal notifications when leave is submitted, approved, rejected, or cancelled, and when an attendance correction needs review or receives a decision. Users can mark individual notifications or all notifications as read.
-- **Resume screening:** HR selects an open job description and screens PDF or TXT resumes against that role. The ATS score combines the LLM role-fit score (70%) and keyword coverage (30%). Candidate contact details and resume copy are available to HR only when the score is at least 70%.
+- **Resume screening:** HR selects an open job description and screens up to five PDF or TXT resumes per batch against that role. The ATS score combines the LLM role-fit score (70%) and keyword coverage (30%). Candidate contact details and resume copy are available to HR only when the score is at least 70%.
 - **Policy assistant:** Users can ask questions grounded in the configured company policy. Answers include policy citations. The assistant requires a policy file and an LLM API key.
 - **Email:** With SMTP configured, HR can email generated account credentials and send a screening-round email to a qualifying candidate.
+
+## Application Workflow
+
+### Account setup and sign-in
+
+1. HR creates manager and employee accounts, assigning each person a department, job title, manager, and joining date.
+2. The portal creates the account credentials. If SMTP is configured, it emails the temporary password to the address entered by HR.
+3. The new user signs in and can change the password. Managers and employees can edit permitted personal details; name and birth-date changes go to HR for review.
+
+### Leave and attendance
+
+1. Employees, managers, and HR can submit leave requests for themselves and see their own balances and history.
+2. Managers review employee requests from their own team. HR can review all requests, including manager requests. Nobody can approve or reject their own leave; another HR administrator reviews an HR administrator's request.
+3. A request's balance is reserved while pending and deducted after approval. The requester can cancel pending or approved leave before its start date; HR can also cancel another person's eligible request.
+4. HR marks manager attendance. Managers mark attendance for their direct reports. If a manager is unavailable, HR can mark attendance for that manager's team.
+5. Employees and managers can request attendance corrections. A full-day weekday absence without approved leave uses one casual leave day; an approved correction reverses that deduction.
+
+### Resume screening and policy questions
+
+1. HR selects an open job description and uploads up to five PDF or TXT resumes in one batch.
+2. The LLM compares each resume with the selected role. The portal combines the role-fit score with keyword coverage. Scores below 70% show the score only; qualifying results let HR view extracted candidate details and resume content.
+3. HR can send the screening-round email from a qualifying result when SMTP is configured. Resume uploads are processed for the screening session and are not retained by HRMS.
+4. Employees, managers, and HR can ask policy questions after an LLM key and policy file are configured. Answers include citations to the source policy.
 
 ## Non-Functional Requirements
 
