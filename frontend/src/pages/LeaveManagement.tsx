@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import type { LeaveBalance, LeaveRequest } from '../types';
 import { Badge, Button, Card, EmptyState, ErrorMessage, Loading, PageHeading } from '../components/ui';
+import { LeaveEntitlementManager } from '../components/LeaveEntitlementManager';
 
 const fmt = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
@@ -17,7 +18,7 @@ export default function LeaveManagement() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const canApply = user?.role !== 'hr_admin';
+  const canApply = !!user;
   const canReview = user?.role === 'hr_admin' || user?.role === 'manager';
 
   async function load() {
@@ -26,7 +27,7 @@ export default function LeaveManagement() {
     try {
       const [requests, ownBalance, balances] = await Promise.all([
         api.leaves(filter === 'all' ? undefined : filter),
-        user?.role === 'hr_admin' ? Promise.resolve(null) : api.balance(),
+        api.balance(),
         api.leaveBalances(),
       ]);
       setRows(requests);
@@ -88,7 +89,7 @@ export default function LeaveManagement() {
     <PageHeading
       eyebrow="TIME AWAY"
       title="Leave management"
-      subtitle="Keep track of balances, requests, and approvals in one place."
+      subtitle={user?.role === 'hr_admin' ? 'Manage company leave and your own requests. Another HR administrator must review your leave.' : 'Keep track of balances, requests, and approvals in one place.'}
       action={canApply ? <Button onClick={() => setFormOpen(true)}><Plus size={17} /> Request leave</Button> : undefined}
     />
     {error && <ErrorMessage message={error} />}
@@ -99,6 +100,8 @@ export default function LeaveManagement() {
       <div className="balance-meter"><i style={{ width: `${balance[type].entitlement ? (balance[type].available / balance[type].entitlement) * 100 : 0}%` }} /></div>
       <div className="balance-breakdown"><span>Entitled <strong>{balance[type].entitlement}</strong></span><span>Used <strong>{balance[type].used}</strong></span><span>Pending <strong>{balance[type].reserved}</strong></span></div>
     </Card>)}</div>}
+
+    {user?.role === 'hr_admin' && <LeaveEntitlementManager />}
 
     <Card className="table-card">
       <div className="table-toolbar"><div className="table-title"><span className="toolbar-icon"><ArrowUpRight size={17} /></span><div><strong>Requests</strong><span>{rows.length} visible requests</span></div></div>
@@ -115,7 +118,7 @@ export default function LeaveManagement() {
             <td>{row.days}</td>
             <td>{remaining === undefined ? '—' : `${remaining} days`}</td>
             <td><Badge tone={row.status === 'approved' ? 'green' : row.status === 'pending' ? 'amber' : row.status === 'rejected' ? 'red' : 'neutral'}>{row.status}</Badge></td>
-            <td><div className="row-actions">{canReview && row.status === 'pending' && <><button className="action-icon action-approve" aria-label="Approve leave" title="Approve" onClick={() => void decide(row, 'approve')}><Check size={15} /></button><button className="action-icon action-reject" aria-label="Reject leave" title="Reject" onClick={() => void decide(row, 'reject')}><X size={15} /></button></>}{canApply && row.employee_id === user?.id && ['pending', 'approved'].includes(row.status) && <button className="small-text-button" onClick={() => void cancel(row)}>Cancel</button>}{row.review_note && <span className="review-note" title={row.review_note}>Note</span>}</div></td>
+            <td><div className="row-actions">{canReview && row.employee_id !== user?.id && row.status === 'pending' && (user?.role === 'hr_admin' || row.employee_role === 'employee') && <><button className="action-icon action-approve" aria-label="Approve leave" title="Approve" onClick={() => void decide(row, 'approve')}><Check size={15} /></button><button className="action-icon action-reject" aria-label="Reject leave" title="Reject" onClick={() => void decide(row, 'reject')}><X size={15} /></button></>}{(row.employee_id === user?.id || user?.role === 'hr_admin') && ['pending', 'approved'].includes(row.status) && <button className="small-text-button" onClick={() => void cancel(row)}>Cancel</button>}{row.review_note && <span className="review-note" title={row.review_note}>Note</span>}</div></td>
           </tr>;
         })}</tbody>
       </table></div> : <EmptyState title="No leave requests" detail="There are no requests for this view. Submit a request to get started." />}

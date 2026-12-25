@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.database.seed import ensure_jwt_secret, initialize_data
 from app.database.session import Base, SessionLocal, engine
-from app.models import Attendance, CompanyHoliday, LeaveRequest, Notification, User  # noqa: F401
+from app.models import Attendance, CompanyHoliday, LeaveBalanceAdjustment, LeaveRequest, Notification, ProfileChangeRequest, User  # noqa: F401
 from app.routers import ai, attendance, auth, dashboard, employees, holidays, leaves, notifications
 from app.services.common import DomainError
 

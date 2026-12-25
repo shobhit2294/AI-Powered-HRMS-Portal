@@ -24,10 +24,18 @@ def create_notification(
     return notification
 
 
-def notify_hr(db: Session, title: str, message: str, category: str, target_url: str) -> None:
-    recipients = db.scalars(
-        select(User.id).where(User.role == "hr_admin", User.is_active.is_(True))
-    ).all()
+def notify_hr(
+    db: Session,
+    title: str,
+    message: str,
+    category: str,
+    target_url: str,
+    exclude_user_id: int | None = None,
+) -> None:
+    query = select(User.id).where(User.role == "hr_admin", User.is_active.is_(True))
+    if exclude_user_id is not None:
+        query = query.where(User.id != exclude_user_id)
+    recipients = db.scalars(query).all()
     for recipient_id in recipients:
         create_notification(db, recipient_id, title, message, category, target_url)
 

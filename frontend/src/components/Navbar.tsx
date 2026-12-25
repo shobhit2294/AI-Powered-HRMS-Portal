@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import type { Notification } from '../types';
 import ChangePasswordDialog from './ChangePasswordDialog';
+import { ProfileAvatar } from './ProfileAvatar';
 
 export function Navbar({ onMenu }: { onMenu: () => void }) {
   const { user, signOut } = useAuth();
@@ -93,9 +94,9 @@ export function Navbar({ onMenu }: { onMenu: () => void }) {
           </section>}
         </div>
         <div className="profile-wrap" ref={profileWrapRef}>
-          <button className="profile-button" aria-expanded={open} aria-haspopup="menu" onClick={() => { setNotificationsOpen(false); setOpen(value => !value); }}><span className="avatar">{initials}</span><span className="profile-copy"><strong>{user?.name}</strong><small>{roleLabel}</small></span><ChevronDown size={15} /></button>
+          <button className="profile-button" aria-expanded={open} aria-haspopup="menu" onClick={() => { setNotificationsOpen(false); setOpen(value => !value); }}><ProfileAvatar employeeId={user?.id ?? 0} hasPhoto={!!user?.has_profile_photo} fallback={initials} /><span className="profile-copy"><strong>{user?.name}</strong><small>{roleLabel}</small></span><ChevronDown size={15} /></button>
           {open && <div className="profile-menu" role="menu">
-            <div className="profile-menu-head"><span className="avatar">{initials}</span><div><strong>{user?.name}</strong><span>{user?.email}</span></div></div>
+            <div className="profile-menu-head"><ProfileAvatar employeeId={user?.id ?? 0} hasPhoto={!!user?.has_profile_photo} fallback={initials} /><div><strong>{user?.name}</strong><span>{user?.email}</span></div></div>
             <div className="profile-menu-info"><Settings2 size={15} /> {user?.department || 'People'} · {user?.job_title || roleLabel}</div>
             {user?.role !== 'hr_admin' && <button role="menuitem" onClick={() => { setOpen(false); setPasswordDialogOpen(true); }}><KeyRound size={15} /> Change password</button>}
             <button role="menuitem" onClick={() => { setOpen(false); void signOut(); }}><LogOut size={15} /> Sign out</button>

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.permissions import can_review_leave
 from app.models.attendance import Attendance
 from app.models.leave import LeaveRequest
+from app.models.leave_balance_adjustment import LeaveBalanceAdjustment
 from app.models.user import User
 from app.services.accrual_service import company_holiday_dates, leave_balance, today, working_days
 from app.services.attendance_service import sync_absence_casual_leave
@@ -60,7 +61,14 @@ def apply_leave(db: Session, employee_id: int, leave_type: str, start_date: date
             if manager and manager.is_active:
                 create_notification(db, manager.id, "Leave request needs review", message, "leave", "/leave")
             else:
-                notify_hr(db, "Leave request needs review", message, "leave", "/leave")
+                notify_hr(
+                    db,
+                    "Leave request needs review",
+                    message,
+                    "leave",
+                    "/leave",
+                    exclude_user_id=employee.id if employee.role == "hr_admin" else None,
+                )
         db.refresh(request)
         return request
     except Exception:
@@ -87,6 +95,8 @@ def decide_leave(db: Session, actor: User, request_id: int, action: str, note: s
                     raise DomainError(400, "A request can be cancelled only before its start date.", "leave_rule")
                 request.status = "cancelled"
             else:
+                if actor.id == request.employee_id:
+                    raise DomainError(403, "You cannot approve or reject your own leave request.", "self_approval_forbidden")
                 if not can_review_leave(actor, owner):
                     raise DomainError(403, "Managers can review leave for their own team only.", "forbidden")
                 if request.status != "pending":
@@ -100,7 +110,7 @@ def decide_leave(db: Session, actor: User, request_id: int, action: str, note: s
                 if manager and manager.is_active:
                     create_notification(db, manager.id, "Leave request cancelled", message, "leave", "/leave")
                 else:
-                    notify_hr(db, "Leave request cancelled", message, "leave", "/leave")
+                    notify_hr(db, "Leave request cancelled", message, "leave", "/leave", exclude_user_id=actor.id)
             else:
                 outcome = "approved" if action == "approve" else "rejected" if action == "reject" else "cancelled"
                 create_notification(
@@ -136,3 +146,55 @@ def visible_leave_query(actor: User):
             (LeaveRequest.employee_id == actor.id) | (User.manager_id == actor.id)
         )
     return query.order_by(LeaveRequest.created_at.desc(), LeaveRequest.id.desc())
+
+
+def adjust_leave_balance(
+    db: Session,
+    actor: User,
+    employee_id: int,
+    leave_type: str,
+    year: int,
+    days: int,
+    reason: str,
+) -> LeaveBalanceAdjustment:
+    employee = db.scalar(select(User).where(User.id == employee_id).with_for_update())
+    if employee is None or employee.role == "hr_admin":
+        raise DomainError(404, "Employee or manager account not found.", "not_found")
+    current = leave_balance(db, employee, year)[leave_type]
+    if current["entitlement"] + days < current["used"] + current["reserved"]:
+        raise DomainError(400, "This adjustment cannot reduce entitlement below leave already used or reserved.", "balance_adjustment_conflict")
+    adjustment = LeaveBalanceAdjustment(
+        employee_id=employee.id,
+        leave_type=leave_type,
+        year=year,
+        days=days,
+        reason=reason.strip(),
+        adjusted_by_id=actor.id,
+    )
+    db.add(adjustment)
+    create_notification(
+        db,
+        employee.id,
+        "Leave entitlement adjusted",
+        f"HR adjusted your {leave_type} leave entitlement by {days:+d} day(s) for {year}. Reason: {reason.strip()}",
+        "leave",
+        "/leave",
+    )
+    db.commit()
+    db.refresh(adjustment)
+    return adjustment
+
+
+def serialize_adjustment(item: LeaveBalanceAdjustment) -> dict:
+    return {
+        "id": item.id,
+        "employee_id": item.employee_id,
+        "employee_name": item.employee.name,
+        "employee_no": item.employee.employee_no,
+        "leave_type": item.leave_type,
+        "year": item.year,
+        "days": item.days,
+        "reason": item.reason,
+        "adjusted_by_name": item.adjusted_by.name,
+        "created_at": item.created_at,
+    }

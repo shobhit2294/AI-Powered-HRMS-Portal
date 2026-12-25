@@ -22,6 +22,13 @@ class UserPublic(BaseModel):
     department: str
     job_title: str
     phone: str
+    personal_email: str = ""
+    residential_address: str = ""
+    emergency_contact_name: str = ""
+    emergency_contact_phone: str = ""
+    emergency_contact_relationship: str = ""
+    date_of_birth: date | None = None
+    has_profile_photo: bool = False
     attendance_unavailable: bool = False
     join_date: date
     is_active: bool
@@ -42,6 +49,11 @@ class EmployeeCreate(BaseModel):
     department: str = Field(min_length=1, max_length=120)
     job_title: str = Field(min_length=1, max_length=120)
     phone: str = Field(default="", max_length=40)
+    residential_address: str = Field(default="", max_length=500)
+    emergency_contact_name: str = Field(default="", max_length=120)
+    emergency_contact_phone: str = Field(default="", max_length=40)
+    emergency_contact_relationship: str = Field(default="", max_length=80)
+    date_of_birth: date | None = None
     join_date: date
 
     @field_validator("department", "job_title")
@@ -60,6 +72,13 @@ class EmployeeCreate(BaseModel):
             raise ValueError("Enter a valid personal email address.")
         return email
 
+    @field_validator("date_of_birth")
+    @classmethod
+    def birth_date_must_be_in_past(cls, value: date | None) -> date | None:
+        if value is not None and value >= date.today():
+            raise ValueError("Date of birth must be in the past.")
+        return value
+
 class EmployeeUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     email: str | None = Field(default=None, min_length=3, max_length=255)
@@ -68,7 +87,39 @@ class EmployeeUpdate(BaseModel):
     department: str | None = Field(default=None, max_length=120)
     job_title: str | None = Field(default=None, max_length=120)
     phone: str | None = Field(default=None, max_length=40)
+    personal_email: str | None = Field(default=None, max_length=255)
+    residential_address: str | None = Field(default=None, max_length=500)
+    emergency_contact_name: str | None = Field(default=None, max_length=120)
+    emergency_contact_phone: str | None = Field(default=None, max_length=40)
+    emergency_contact_relationship: str | None = Field(default=None, max_length=80)
+    date_of_birth: date | None = None
     join_date: date | None = None
+
+
+class ProfileChangeRequestCreate(BaseModel):
+    field_name: Literal["name", "date_of_birth"]
+    requested_value: str = Field(min_length=1, max_length=500)
+    reason: str = Field(default="", max_length=500)
+
+
+class ProfileChangeRequestReview(BaseModel):
+    action: Literal["approve", "reject"]
+    note: str = Field(default="", max_length=500)
+
+
+class LeaveBalanceAdjustmentCreate(BaseModel):
+    employee_id: int
+    leave_type: Literal["casual", "sick"]
+    year: int = Field(ge=2000, le=2100)
+    days: int = Field(ge=-30, le=30)
+    reason: str = Field(min_length=3, max_length=500)
+
+    @field_validator("days")
+    @classmethod
+    def nonzero_adjustment(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("Adjustment must add or remove at least one day.")
+        return value
 
 
 class ManagerAssignment(BaseModel):
@@ -139,7 +190,12 @@ class ResumeSelectionEmail(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
-    phone: str = Field(default="", max_length=40)
+    personal_email: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=40)
+    residential_address: str | None = Field(default=None, max_length=500)
+    emergency_contact_name: str | None = Field(default=None, max_length=120)
+    emergency_contact_phone: str | None = Field(default=None, max_length=40)
+    emergency_contact_relationship: str | None = Field(default=None, max_length=80)
 
 
 class PasswordChange(BaseModel):

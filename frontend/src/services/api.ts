@@ -1,4 +1,4 @@
-import type { AIStatus, AttendanceAuditRecord, AttendanceCorrectionRequest, AttendanceRecord, DashboardData, Employee, Holiday, JobDescription, LeaveBalance, LeaveRequest, NotificationFeed, ResumeScreenResult, User } from '../types';
+import type { AIStatus, AttendanceAuditRecord, AttendanceCorrectionRequest, AttendanceRecord, DashboardData, Employee, Holiday, JobDescription, LeaveBalance, LeaveBalanceAdjustment, LeaveRequest, NotificationFeed, ProfileChangeRequest, ResumeScreenResult, User } from '../types';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1';
 export const TOKEN_KEY = 'antino_hrms_token';
@@ -26,6 +26,22 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+async function requestBlob(path: string): Promise<Blob> {
+  const token = localStorage.getItem(TOKEN_KEY);
+  const headers = new Headers();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  let response: Response;
+  try { response = await fetch(`${API_BASE}${path}`, { headers }); }
+  catch { throw new ApiError('Cannot reach the HRMS API. Check that the backend is running.', 0); }
+  if (!response.ok) {
+    let message = `Request failed (${response.status}).`;
+    try { const body = await response.json(); message = body.detail ?? message; } catch { /* empty response */ }
+    if (response.status === 401) { localStorage.removeItem(TOKEN_KEY); window.dispatchEvent(new Event('hrms:unauthorized')); }
+    throw new ApiError(message, response.status);
+  }
+  return response.blob();
+}
+
 const json = (method: string, body?: unknown): RequestInit => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
 export const api = {
   login: (email: string, password: string) => request<{ access_token: string; user: User }>('/auth/login', json('POST', { email, password })),
@@ -37,6 +53,14 @@ export const api = {
   employees: (q = '', active: boolean | null = true, page = 1, limit = 200) => request<{ items: Employee[]; total: number }>(`/employees?q=${encodeURIComponent(q)}&page=${page}&limit=${limit}${active === null ? '' : `&active=${active}`}`),
   createEmployee: (data: Record<string, unknown>) => request<Employee & { temporary_password: string; credential_email: string; credential_email_sent: boolean; credential_email_error: string | null }>('/employees', json('POST', data)),
   updateEmployee: (id: number, data: Record<string, unknown>) => request<Employee>(`/employees/${id}`, json('PATCH', data)),
+  employee: (id: number) => request<Employee>(`/employees/${id}`),
+  employeePhoto: (id: number) => requestBlob(`/employees/${id}/profile-photo`),
+  uploadEmployeePhoto: (id: number, photo: File) => { const form = new FormData(); form.append('photo', photo); return request<{ has_profile_photo: boolean }>(`/employees/${id}/profile-photo`, { method: 'PUT', body: form }); },
+  removeEmployeePhoto: (id: number) => request<{ has_profile_photo: boolean }>(`/employees/${id}/profile-photo`, json('DELETE')),
+  resetEmployeePassword: (id: number) => request<{ name: string; email: string; temporary_password: string; credential_email: string; credential_email_sent: boolean; credential_email_error: string | null }>(`/employees/${id}/reset-password`, json('POST')),
+  profileChangeRequests: (status?: string) => request<ProfileChangeRequest[]>(`/employees/profile-change-requests${status ? `?status=${status}` : ''}`),
+  submitProfileChangeRequest: (data: { field_name: 'name' | 'date_of_birth'; requested_value: string; reason: string }) => request<ProfileChangeRequest>('/employees/profile-change-requests', json('POST', data)),
+  reviewProfileChangeRequest: (id: number, action: 'approve' | 'reject', note = '') => request<ProfileChangeRequest>(`/employees/profile-change-requests/${id}/review`, json('POST', { action, note })),
   deactivateEmployee: (id: number) => request<Employee>(`/employees/${id}/deactivate`, json('POST')),
   activateEmployee: (id: number) => request<Employee>(`/employees/${id}/activate`, json('POST')),
   attendance: (month: string, page = 1, limit = 500) => request<{ items: AttendanceRecord[]; total: number }>(`/attendance?month=${month}&page=${page}&limit=${limit}`),
@@ -49,6 +73,8 @@ export const api = {
   leaves: (status?: string) => request<LeaveRequest[]>(`/leaves${status ? `?status=${status}` : ''}`),
   balance: () => request<LeaveBalance>('/leaves/balance'),
   leaveBalances: () => request<LeaveBalance[]>('/leaves/balances'),
+  leaveBalanceAdjustments: (employee_id?: number, year?: number) => request<LeaveBalanceAdjustment[]>(`/leaves/adjustments${employee_id ? `?employee_id=${employee_id}${year ? `&year=${year}` : ''}` : year ? `?year=${year}` : ''}`),
+  adjustLeaveBalance: (data: { employee_id: number; leave_type: 'casual' | 'sick'; year: number; days: number; reason: string }) => request<LeaveBalanceAdjustment>('/leaves/adjustments', json('POST', data)),
   submitLeave: (data: { leave_type: string; start_date: string; end_date: string; reason: string }) => request<LeaveRequest>('/leaves', json('POST', data)),
   reviewLeave: (id: number, action: 'approve' | 'reject', note: string) => request<LeaveRequest>(`/leaves/${id}/${action}`, json('POST', { note })),
   cancelLeave: (id: number) => request<LeaveRequest>(`/leaves/${id}/cancel`, json('POST')),

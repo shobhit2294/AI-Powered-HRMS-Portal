@@ -1,12 +1,13 @@
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.holiday import CompanyHoliday
 from app.models.leave import LeaveRequest
+from app.models.leave_balance_adjustment import LeaveBalanceAdjustment
 from app.models.user import User
 
 
@@ -62,6 +63,12 @@ def leave_balance(db: Session, employee: User, year: int, as_of: date | None = N
         ("casual", casual_entitlement(employee.join_date, year, as_of)),
         ("sick", sick_entitlement(employee.join_date, year, as_of)),
     ):
+        adjustment = db.scalar(select(func.coalesce(func.sum(LeaveBalanceAdjustment.days), 0)).where(
+            LeaveBalanceAdjustment.employee_id == employee.id,
+            LeaveBalanceAdjustment.leave_type == leave_type,
+            LeaveBalanceAdjustment.year == year,
+        )) or 0
+        entitlement += adjustment
         used = sum(row.days for row in rows if row.leave_type == leave_type and row.status == "approved")
         reserved = sum(row.days for row in rows if row.leave_type == leave_type and row.status == "pending")
         result[leave_type] = {

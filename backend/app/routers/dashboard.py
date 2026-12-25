@@ -33,7 +33,9 @@ def summary(actor: User = Depends(current_user), db: Session = Depends(get_db)):
     attend_query = attend_query.group_by(Attendance.status)
     attendance = {status: count for status, count in db.execute(attend_query).all()}
     pending_query = select(func.count()).select_from(LeaveRequest).where(LeaveRequest.status == "pending")
-    if actor.role == "manager":
+    if actor.role == "hr_admin":
+        pending_query = pending_query.where(LeaveRequest.employee_id != actor.id)
+    elif actor.role == "manager":
         pending_query = pending_query.join(User, User.id == LeaveRequest.employee_id).where(User.manager_id == actor.id)
     elif actor.role == "employee":
         pending_query = pending_query.where(LeaveRequest.employee_id == actor.id)

@@ -45,5 +45,8 @@ def can_view_employee(actor: User, employee: User) -> bool:
 
 def can_review_leave(actor: User, employee: User) -> bool:
     return actor.role == "hr_admin" or (
-        actor.role == "manager" and actor.id != employee.id and employee.manager_id == actor.id
+        actor.role == "manager"
+        and employee.role == "employee"
+        and actor.id != employee.id
+        and employee.manager_id == actor.id
     )

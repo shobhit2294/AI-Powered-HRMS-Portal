@@ -14,8 +14,8 @@ from app.schemas.hrms import EmployeeCreate, EmployeeUpdate
 from app.services.common import DomainError
 
 
-def public_user(user: User) -> dict:
-    return {
+def public_user(user: User, *, include_private: bool = False) -> dict:
+    result = {
         "id": user.id,
         "employee_no": user.employee_no,
         "email": user.email,
@@ -29,7 +29,18 @@ def public_user(user: User) -> dict:
         "attendance_unavailable": bool(user.attendance_unavailable),
         "join_date": user.join_date,
         "is_active": bool(user.is_active),
+        "has_profile_photo": bool(user.profile_photo_data),
     }
+    if include_private:
+        result.update({
+            "personal_email": user.personal_email or "",
+            "residential_address": user.residential_address or "",
+            "emergency_contact_name": user.emergency_contact_name or "",
+            "emergency_contact_phone": user.emergency_contact_phone or "",
+            "emergency_contact_relationship": user.emergency_contact_relationship or "",
+            "date_of_birth": user.date_of_birth,
+        })
+    return result
 
 
 def get_visible(db: Session, actor: User, employee_id: int) -> User:
@@ -76,6 +87,12 @@ def create_employee(db: Session, payload: EmployeeCreate) -> tuple[User, str]:
         department=payload.department.strip(),
         job_title=payload.job_title.strip(),
         phone=payload.phone.strip(),
+        personal_email=payload.notification_email.strip().lower(),
+        residential_address=payload.residential_address.strip(),
+        emergency_contact_name=payload.emergency_contact_name.strip(),
+        emergency_contact_phone=payload.emergency_contact_phone.strip(),
+        emergency_contact_relationship=payload.emergency_contact_relationship.strip(),
+        date_of_birth=payload.date_of_birth,
         join_date=payload.join_date,
         is_active=True,
     )
@@ -94,10 +111,32 @@ def create_employee(db: Session, payload: EmployeeCreate) -> tuple[User, str]:
 def update_employee(db: Session, employee: User, payload: EmployeeUpdate) -> User:
     values = payload.model_dump(exclude_unset=True)
     if "email" in values:
+        if values["email"] is None:
+            raise DomainError(400, "Official email cannot be empty.", "validation_error")
         email = values["email"].strip().lower()
         if "@" not in email or "." not in email.rsplit("@", 1)[-1]:
             raise DomainError(400, "Enter a valid work email.", "validation_error")
         values["email"] = email
+    if "personal_email" in values:
+        personal_email = (values["personal_email"] or "").strip().lower()
+        if personal_email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", personal_email):
+            raise DomainError(400, "Enter a valid personal email address.", "validation_error")
+        values["personal_email"] = personal_email
+    if "date_of_birth" in values and values["date_of_birth"] is not None:
+        from datetime import date
+        if values["date_of_birth"] >= date.today():
+            raise DomainError(400, "Date of birth must be in the past.", "validation_error")
+    if "name" in values:
+        if values["name"] is None or not values["name"].strip():
+            raise DomainError(400, "Full name cannot be empty.", "validation_error")
+        values["name"] = values["name"].strip()
+    empty_string_fields = {
+        "phone", "residential_address", "emergency_contact_name",
+        "emergency_contact_phone", "emergency_contact_relationship", "department", "job_title",
+    }
+    for field in empty_string_fields:
+        if field in values and values[field] is None:
+            values[field] = ""
     manager_id = values.get("manager_id", employee.manager_id)
     new_role = values.get("role", employee.role)
     if employee.role == "manager" and new_role != "manager" and db.scalar(select(User.id).where(User.manager_id == employee.id, User.is_active.is_(True)).limit(1)):

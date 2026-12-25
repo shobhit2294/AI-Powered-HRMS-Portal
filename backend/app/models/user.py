@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, String, false, func
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, LargeBinary, String, false, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.session import Base
@@ -22,6 +22,14 @@ class User(Base):
     department: Mapped[str] = mapped_column(String(120), default="")
     job_title: Mapped[str] = mapped_column(String(120), default="")
     phone: Mapped[str] = mapped_column(String(40), default="")
+    personal_email: Mapped[str] = mapped_column(String(255), default="")
+    residential_address: Mapped[str] = mapped_column(String(500), default="")
+    emergency_contact_name: Mapped[str] = mapped_column(String(120), default="")
+    emergency_contact_phone: Mapped[str] = mapped_column(String(40), default="")
+    emergency_contact_relationship: Mapped[str] = mapped_column(String(80), default="")
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    profile_photo_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    profile_photo_mime: Mapped[str] = mapped_column(String(40), default="")
     attendance_unavailable: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     join_date: Mapped[date] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
